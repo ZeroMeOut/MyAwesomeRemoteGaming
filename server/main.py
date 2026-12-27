@@ -1,15 +1,18 @@
+import uuid
+import httpx
 import fastapi 
 import threading
 from pathlib import Path
 from processes import run
 from pydantic import BaseModel
-from fastapi import Depends, Response
+from fastapi import Depends, HTTPException, Request, Response
 from contextlib import asynccontextmanager
 from fastapi.responses import FileResponse
 from auth import SESSION_SECONDS, log_in, require_session
 from game import genshin_running, start_genshin, stop_genshin
 
 STATIC = Path(__file__).resolve().parent / "static"
+WHEP_URL = "http://127.0.0.1:8889/desktop/whep"
 stop_event = threading.Event()
 thread = None
 
@@ -78,3 +81,30 @@ def status():
         "stream_running": stream_running(),
         "genshin_running": genshin_running(),
     }
+
+@app.post("/whep", dependencies=[Depends(require_session)])
+async def watch_start(request: Request):
+    offer = await request.body()
+    try:
+        async with httpx.AsyncClient() as client:
+            reply = await client.post(
+                WHEP_URL, content=offer,
+                headers={"Content-Type": "application/sdp"},
+            )
+    except httpx.ConnectError:
+        raise HTTPException(503, "The stream is off.")
+    if reply.status_code != 201:
+        raise HTTPException(502, "No video right now. Is Genshin open?")
+
+    # MediaMTX says where this viewing session lives: /desktop/whep/<id>
+    session_id = reply.headers["Location"].split("/")[-1]
+    return Response(
+        reply.content, status_code=201, media_type="application/sdp",
+        headers={"Location": f"/whep/{session_id}"},
+    )
+
+@app.delete("/whep/{session_id}", dependencies=[Depends(require_session)])
+async def watch_stop(session_id: uuid.UUID):
+    async with httpx.AsyncClient() as client:
+        await client.delete(f"{WHEP_URL}/{session_id}")
+    return {"message": "Stopped watching."}

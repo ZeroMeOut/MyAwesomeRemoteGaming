@@ -34,16 +34,15 @@
     <button id="stream-stop" disabled>Stop</button>
   </div>
 
-  <p><a id="watch" target="_blank" rel="noopener">Watch the stream</a></p>
+  <button id="watch">Watch</button>
+  <button id="hang-up">Stop watching</button>
+  <video id="video" autoplay muted playsinline controls style="width: 100%"></video>
   </div>
   <p id="message" role="status"></p>
 
   <script>
     const el = (id) => document.getElementById(id);
     let busy = false; // true while a button's request is running
-
-    // The video comes from MediaMTX, on the same PC but a different port.
-    el("watch").href = `http://${location.hostname}:8889/desktop`;
 
     // Show one row's state, and enable only the button that makes sense.
     function show(name, running) {
@@ -91,6 +90,53 @@
       busy = false;
       refresh();
     }
+
+    let pc = null;      // the WebRTC connection
+    let session = null; // its address, needed to hang up
+
+    async function watch() {
+      hangUp(); // close any old connection first
+      el("watch").disabled = true;
+      try {
+        pc = new RTCPeerConnection();
+        pc.addTransceiver("video", { direction: "recvonly" });
+        pc.ontrack = (event) => (el("video").srcObject = event.streams[0]);
+
+        // 1. Make the offer. Give the browser up to 1 second to add its addresses.
+        await pc.setLocalDescription();
+        for (let i = 0; i < 20 && pc.iceGatheringState !== "complete"; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+
+        // 2. Send it to our server, which passes it to MediaMTX.
+        const response = await fetch("/whep", {
+          method: "POST",
+          headers: { "Content-Type": "application/sdp" },
+          body: pc.localDescription.sdp,
+        });
+        if (!response.ok) throw new Error((await response.json()).detail);
+
+        // 3. Use the answer. The video starts by itself after this.
+        session = response.headers.get("Location");
+        await pc.setRemoteDescription({ type: "answer", sdp: await response.text() });
+        el("message").textContent = "";
+      } catch (error) {
+        hangUp();
+        el("message").textContent = error.message;
+      }
+      el("watch").disabled = false;
+    }
+
+    function hangUp() {
+      if (session) fetch(session, { method: "DELETE", keepalive: true });
+      if (pc) pc.close();
+      session = pc = null;
+      el("video").srcObject = null;
+    }
+
+    el("watch").onclick = watch;
+    el("hang-up").onclick = hangUp;
+    window.addEventListener("pagehide", hangUp); // closing the tab hangs up too
 
     el("login").onsubmit = async (event) => {
       event.preventDefault(); // don't reload the page
