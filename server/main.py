@@ -5,14 +5,14 @@ import fastapi
 import gamepad
 import threading
 from pathlib import Path
-from typing import Literal
 from processes import run
-from pydantic import BaseModel
+from typing import Literal
+from pydantic import BaseModel, Field
 from contextlib import asynccontextmanager
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from auth import SESSION_SECONDS, log_in, require_session
-from game import genshin_running, start_genshin, stop_genshin
+from game import click_genshin, genshin_running, start_genshin, stop_genshin
 from fastapi import Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -35,6 +35,10 @@ def stream_running():
 
 class LoginRequest(BaseModel):
     pin: str
+
+class ClickRequest(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
 
 app = fastapi.FastAPI(lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -88,6 +92,14 @@ def stop_game():
     if stop_genshin():
         return {"message": "Genshin is closed."}
     return {"message": "Genshin is still running."}
+
+@app.post("/game/click", dependencies=[Depends(require_session)])
+def click_game(spot: ClickRequest):
+    if not genshin_running():
+        raise HTTPException(409, "Genshin isn't running.")
+    if not click_genshin(spot.x, spot.y):
+        raise HTTPException(500, "Run setup.ps1 again.")
+    return {"message": "Clicked."}
 
 @app.get("/status", dependencies=[Depends(require_session)])
 def status():

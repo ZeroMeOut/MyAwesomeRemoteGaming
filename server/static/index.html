@@ -27,11 +27,13 @@
     #player { position: fixed; inset: 0; background: #000; color: #fff; overflow: hidden; }
     #stage { position: absolute; inset: 0; display: grid; place-items: center; }
     #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-    #hang-up {
+    #overlay {
       position: absolute; top: max(.75rem, env(safe-area-inset-top)); right: max(.75rem, env(safe-area-inset-right));
-      width: auto; border: 0; border-radius: 6px; background: rgb(0 0 0 / .65); color: #fff; transition: opacity .3s;
+      display: flex; gap: .5rem; transition: opacity .3s;
     }
-    #player.idle #hang-up { opacity: 0; pointer-events: none; }
+    #overlay button { width: auto; border: 0; border-radius: 6px; background: rgb(0 0 0 / .65); color: #fff; }
+    #overlay button[aria-pressed=true] { background: #fff; color: #000; }
+    #player.idle #overlay { opacity: 0; pointer-events: none; }
 
     /* A phone held upright: turn the picture sideways so it still fills the screen. */
     @media (pointer: coarse) and (orientation: portrait) {
@@ -79,7 +81,10 @@
     <div id="stage">
       <p>Connecting…</p>
       <video id="video" autoplay muted playsinline></video>
-      <button id="hang-up">Stop watching</button>
+      <div id="overlay">
+        <button id="tap" aria-pressed="false">Tap to click</button>
+        <button id="hang-up">Stop watching</button>
+      </div>
     </div>
   </div>
 
@@ -208,7 +213,8 @@
     async function openPlayer() {
       el("message").textContent = "";
       el("player").hidden = false;
-      showStopButton();
+      armTap(false);
+      showButtons();
       // iPhones don't allow these two. The page's CSS covers that case.
       try {
         await el("player").requestFullscreen({ navigationUI: "hide" });
@@ -216,18 +222,64 @@
       } catch {}
     }
 
-    // Show "Stop watching" for 3 seconds after each tap, so it doesn't cover the game.
+    // Show the buttons for 3 seconds after each tap, so they don't cover the game.
     let hideTimer;
-    function showStopButton() {
+    function showButtons() {
       el("player").classList.remove("idle");
       clearTimeout(hideTimer);
       hideTimer = setTimeout(() => el("player").classList.add("idle"), 3000);
     }
-    el("player").addEventListener("pointerup", showStopButton);
+
+    // "Tap to click": the next tap on the video becomes one click in the game.
+    // It switches itself off after that, so a stray tap never clicks anything.
+    let tapArmed = false;
+    function armTap(on, text = on ? "Now tap the game" : "Tap to click") {
+      tapArmed = on;
+      el("tap").setAttribute("aria-pressed", on);
+      el("tap").textContent = text;
+    }
+
+    // Where on the picture was that? 0 to 1 each way, or null for the black bars.
+    function spotOnVideo(event) {
+      const video = el("video");
+      const box = video.getBoundingClientRect();
+      // An upright phone shows the picture turned sideways, so turn the tap back.
+      const turned = matchMedia("(pointer: coarse) and (orientation: portrait)").matches;
+      const [x, y, width, height] = turned
+        ? [event.clientY - box.top, box.right - event.clientX, box.height, box.width]
+        : [event.clientX - box.left, event.clientY - box.top, box.width, box.height];
+      const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
+      const shownWidth = video.videoWidth * scale, shownHeight = video.videoHeight * scale;
+      const spot = { x: (x - (width - shownWidth) / 2) / shownWidth, y: (y - (height - shownHeight) / 2) / shownHeight };
+      return spot.x >= 0 && spot.x <= 1 && spot.y >= 0 && spot.y <= 1 ? spot : null;
+    }
+
+    el("tap").onclick = () => armTap(!tapArmed);
+    el("player").addEventListener("click", async (event) => {
+      if (!tapArmed || event.target.closest("button")) return;
+      const spot = spotOnVideo(event);
+      if (!spot) return;
+      armTap(false, "Clicking…");
+      let result = "Clicked. Tap to click again";
+      try {
+        const response = await fetch("/game/click", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(spot),
+        });
+        if (!response.ok) result = (await response.json()).detail;
+      } catch {
+        result = "That didn't work. Try again";
+      }
+      if (!tapArmed) armTap(false, result);
+      showButtons();
+    });
+
+    el("player").addEventListener("pointerup", showButtons);
     el("player").addEventListener("click", () => {
       if (el("video").muted) playWithSound(); // a tap allows sound
     });
-    el("player").addEventListener("mousemove", showStopButton);
+    el("player").addEventListener("mousemove", showButtons);
 
     // Leaving full screen, such as with Android's back gesture, also hangs up.
     document.addEventListener("fullscreenchange", () => {
