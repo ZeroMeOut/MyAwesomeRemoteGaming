@@ -132,6 +132,7 @@
           }
         };
         pc.addTransceiver("video", { direction: "recvonly" });
+        pc.addTransceiver("audio", { direction: "recvonly" });
         pc.ontrack = (event) => (el("video").srcObject = event.streams[0]);
 
         // 1. Make the offer. Give the browser up to 1 second to add its addresses.
@@ -151,11 +152,24 @@
         // 3. Use the answer. The video starts by itself after this.
         session = response.headers.get("Location");
         await pc.setRemoteDescription({ type: "answer", sdp: await response.text() });
+        playWithSound();
         el("message").textContent = "";
       } catch (error) {
         const closedByYou = el("player").hidden; // while it was still connecting
         hangUp();
         if (!closedByYou) el("message").textContent = error.message;
+      }
+    }
+
+    // Browsers may refuse sound until you tap. If so, play silently for now.
+    async function playWithSound() {
+      const video = el("video");
+      video.muted = false;
+      try {
+        await video.play();
+      } catch {
+        video.muted = true;
+        video.play().catch(() => {});
       }
     }
 
@@ -187,6 +201,9 @@
       hideTimer = setTimeout(() => el("player").classList.add("idle"), 3000);
     }
     el("player").addEventListener("pointerup", showStopButton);
+    el("player").addEventListener("click", () => {
+      if (el("video").muted) playWithSound(); // a tap allows sound
+    });
     el("player").addEventListener("mousemove", showStopButton);
 
     // Leaving full screen, such as with Android's back gesture, also hangs up.

@@ -18,6 +18,8 @@ RTSP_PORT = 8554
 STREAM_URL = f"rtsp://127.0.0.1:{RTSP_PORT}/desktop"
 CHECK_SECONDS = 3
 
+AUDIO_DEVICE = "Stereo Mix (Realtek(R) Audio)"
+
 
 def port_open(port):
     """True if something on this PC is listening on the port."""
@@ -61,15 +63,20 @@ def start_ffmpeg():
     filters = (
         "gfxcapture=window_title='^Genshin Impact':max_framerate=60,"
         "hwmap=derive_device=qsv,format=qsv,"
-        "vpp_qsv=w=trunc(iw*720/ih/2)*2:h=720:format=nv12"
+        "vpp_qsv=w=trunc(iw*720/ih/2)*2:h=720:format=nv12[v]"
     )
     return subprocess.Popen([
         FFMPEG, "-hide_banner", "-loglevel", "warning", "-nostdin",
+        "-f", "dshow", "-audio_buffer_size", "20",
+        "-i", f"audio={AUDIO_DEVICE}",
+        "-map", "[v]", "-map", "0:a", 
         "-filter_complex", filters,
         "-fps_mode", "vfr",
         "-c:v", "h264_qsv", "-preset", "veryfast", "-async_depth", "1",
         "-b:v", "8M", "-maxrate", "8M", "-bufsize", "2M",
         "-bf", "0", "-g", "120",
+        "-c:a", "libopus", "-ar", "48000", "-b:a", "128k",
+        "-application", "lowdelay", "-frame_duration", "10",
         "-f", "rtsp", "-rtsp_transport", "tcp", STREAM_URL,
     ])
 
