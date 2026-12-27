@@ -151,6 +151,7 @@ async def controller_input(ws: WebSocket):
                 continue
             if input_socket is ws:
                 gamepad.apply(state)
+        await ws.close(4000, "Another device took over.")
     except WebSocketDisconnect:
         pass
     except (AttributeError, KeyError, TypeError, ValueError):

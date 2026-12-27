@@ -17,6 +17,10 @@
     #quality { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 .75rem; border: 0; margin: 0; padding: 0; }
     #quality label { display: flex; align-items: center; gap: .5rem; min-height: 48px; }
     #quality input { width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; }
+    #pad { margin-bottom: 1.75rem; }
+    #pad label { display: flex; align-items: center; gap: .5rem; min-height: 48px; }
+    #pad input { width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; }
+    #pad p { margin: 0; }
     #watch { min-height: 56px; font-weight: 600; }
 
     /* The player covers the whole screen. */
@@ -61,6 +65,12 @@
     </fieldset>
   </div>
 
+  <div id="pad">
+    <label><input type="checkbox" id="use-pad" autocomplete="off"> Use controller</label>
+    <p id="pad-state" role="status"></p>
+    <p id="pad-setup" hidden><a href="/static/controller.html">Set it up</a>, then come back here.</p>
+  </div>
+
   <button id="watch">Watch</button>
   </div>
   <p id="message" role="status"></p>
@@ -73,6 +83,7 @@
     </div>
   </div>
 
+  <script src="/static/gamepad.js"></script>
   <script>
     const el = (id) => document.getElementById(id);
     let streaming = false;
@@ -222,6 +233,63 @@
     document.addEventListener("fullscreenchange", () => {
       if (!document.fullscreenElement) hangUp();
     });
+
+    // --- Controller: read it here, send it to the PC ---
+
+    let socket = null;
+    let lastSent = 0;
+    let padId = null, padMap = null; // the saved setup for the current controller
+
+    function padMessage(text, needsSetup = false) {
+      if (el("pad-state").textContent !== text) el("pad-state").textContent = text;
+      el("pad-setup").hidden = !needsSetup;
+    }
+
+    function connectPad() {
+      const mine = (socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/input`));
+      mine.onclose = (event) => {
+        if (socket !== mine) return; // you switched it off, or a newer one replaced it
+        socket = null;
+        if (event.code === 1006 || event.code === 1012) {
+          setTimeout(() => { if (el("use-pad").checked && !socket) connectPad(); }, 1000);
+        } else {
+          // The PC said no on purpose, so don't keep trying.
+          el("use-pad").checked = false;
+          padMessage(event.reason || "Stopped. Another device may have taken over.");
+        }
+      };
+    }
+
+    function sendPad(now) {
+      if (!el("use-pad").checked) return;
+      requestAnimationFrame(sendPad); // again on the next screen refresh
+      if (now - lastSent < 15) return; // about 60 a second is plenty
+
+      const pad = navigator.getGamepads().find((p) => p);
+      if (!pad) return padMessage("Press a button on the controller…");
+      if (pad.id !== padId) { padId = pad.id; padMap = loadMap(pad); }
+      const state = readPad(pad, padMap);
+      if (!state) return padMessage("This controller needs a quick setup.", true);
+      if (socket?.readyState !== WebSocket.OPEN) return padMessage("Connecting to the PC…");
+
+      padMessage("Controlling the PC.");
+      // Still sending the last one? Skip this one, so old input never piles up.
+      if (socket.bufferedAmount > 0) return;
+      socket.send(JSON.stringify(state));
+      lastSent = now;
+    }
+
+    el("use-pad").onchange = () => {
+      padMessage("");
+      padId = null;
+      const old = socket;
+      socket = null;
+      old?.close(); // the PC lets go of every button when this closes
+      if (el("use-pad").checked) {
+        connectPad();
+        requestAnimationFrame(sendPad);
+      }
+    };
 
     el("watch").onclick = watch;
     el("hang-up").onclick = hangUp;
