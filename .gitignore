@@ -27,3 +27,4 @@ server/auto.crt
 server/auto.key
 mediamtx/*
 !mediamtx/mediamtx.yml
+config.toml
