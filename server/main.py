@@ -29,7 +29,7 @@ def stop_stream():
     if not stream_running():
         return {"message": "Stream is not running."}
     stop_event.set()
-    thread.join(timeout=15)
+    thread.join(timeout=15) ## Dw about the error here
     if thread.is_alive():
         return {"message": "Still stopping, try again in a moment."}
     return {"message": "Stream stopped."}
