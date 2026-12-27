@@ -1,7 +1,11 @@
 import fastapi 
 import threading
+from pathlib import Path
+from fastapi.responses import FileResponse
 from processes import run
-from game import start_genshin, stop_genshin
+from game import genshin_running, start_genshin, stop_genshin
+
+STATIC = Path(__file__).resolve().parent / "static"
 
 app = fastapi.FastAPI()
 stop_event = threading.Event()
@@ -11,8 +15,8 @@ def stream_running():
     return thread is not None and thread.is_alive()
 
 @app.get("/")
-def ping():
-    return {"message": "pong"}
+def index():
+    return FileResponse(STATIC / "index.html")
 
 @app.post("/stream/start")
 def start_stream():
@@ -46,3 +50,10 @@ def stop_game():
     if stop_genshin():
         return {"message": "Genshin is closed."}
     return {"message": "Genshin is still running."}
+
+@app.get("/status")
+def status():
+    return {
+        "stream_running": stream_running(),
+        "genshin_running": genshin_running(),
+    }
