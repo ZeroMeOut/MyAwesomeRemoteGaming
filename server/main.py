@@ -8,6 +8,7 @@ from processes import run
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from auth import SESSION_SECONDS, log_in, require_session
 from fastapi import Depends, HTTPException, Request, Response
 from game import genshin_running, start_genshin, stop_genshin
@@ -32,6 +33,7 @@ class LoginRequest(BaseModel):
     pin: str
 
 app = fastapi.FastAPI(lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 @app.get("/")
 def index():

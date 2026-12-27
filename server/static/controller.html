@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Controller setup</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 1rem/1.5 system-ui, sans-serif; max-width: 26rem; margin: 0 auto; padding: 1.5rem 1.25rem; }
+    h1 { font-size: 1.35rem; margin: 0 0 1.5rem; }
+    #ask { font-size: 1.5rem; font-weight: 600; margin: 0; }
+    #hint { min-height: 3rem; margin: .5rem 0 1rem; }
+    button { font: inherit; width: 100%; min-height: 48px; margin-bottom: .75rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Controller setup</h1>
+  <p id="ask">Press any button on the controller</p>
+  <p id="hint"></p>
+  <button id="next" hidden>Next</button>
+  <button id="skip" hidden>My controller doesn't have this</button>
+  <button id="again" hidden>Set up again</button>
+  <pre id="live"></pre>
+
+  <script src="/static/gamepad.js"></script>
+  <script>
+    const el = (id) => document.getElementById(id);
+    const STEPS = [
+      ...BUTTONS.map((name) => ({ name, ask: `Press ${name}` })),
+      { name: "LX", ask: "Push the LEFT stick RIGHT" },
+      { name: "LY", ask: "Push the LEFT stick DOWN" },
+      { name: "RX", ask: "Push the RIGHT stick RIGHT" },
+      { name: "RY", ask: "Push the RIGHT stick DOWN" },
+    ];
+    const names = { Up: "D-pad up", Down: "D-pad down", Left: "D-pad left", Right: "D-pad right",
+                    L3: "the left stick in", R3: "the right stick in" };
+    for (const s of STEPS) if (names[s.name]) s.ask = `Press ${names[s.name]}`;
+
+    let mode = "wait"; // wait, warmup, steps, done
+    let map = {}, step = 0, rest = [], peak = null;
+
+    function screen(newMode, ask, hint = "") {
+      mode = newMode;
+      el("ask").textContent = ask;
+      el("hint").textContent = hint;
+      el("next").hidden = mode !== "warmup";
+      el("skip").hidden = mode !== "steps";
+      el("again").hidden = mode !== "done";
+    }
+
+    function warmup() {
+      map = {}; step = 0; peak = null; el("live").textContent = "";
+      screen("warmup", "Wake everything up",
+        "Squeeze both triggers and roll both sticks once. Let go of everything, then tap Next.");
+    }
+
+    function showStep(hint = `${step + 1} of ${STEPS.length}`) {
+      if (step < STEPS.length) return screen("steps", STEPS[step].ask, hint);
+      const saved = saveMap(pad(), map);
+      done(saved ? "Saved in this browser." : "This browser wouldn't save it, so it's lost when you close the page.");
+    }
+
+    const done = (hint) => screen("done", "Ready. Try your controller", hint);
+    const pad = () => navigator.getGamepads().find((p) => p);
+
+    // Watch one press from start to release, then decide which input it was.
+    function listen(p) {
+      const moved = p.axes.map((value, i) => Math.abs(value - rest[i]));
+      const active = p.buttons.some((b) => b.pressed) || moved.some((m) => m > 0.5);
+      if (active) {
+        peak ??= { buttons: new Set(), axes: p.axes.map(() => 0), values: [...rest] };
+        p.buttons.forEach((b, i) => b.pressed && peak.buttons.add(i));
+        moved.forEach((m, i) => { if (m > peak.axes[i]) { peak.axes[i] = m; peak.values[i] = p.axes[i]; } });
+        return;
+      }
+      if (!peak || moved.some((m) => m > 0.25)) return; // nothing yet, or not fully released
+
+      const { name } = STEPS[step];
+      const axis = peak.axes.indexOf(Math.max(...peak.axes));
+      const asAxis = peak.axes[axis] > 0.5 ? { axis, rest: rest[axis], full: peak.values[axis] } : null;
+      const asButton = peak.buttons.size ? { button: [...peak.buttons][0] } : null;
+      peak = null;
+
+      // Triggers may report both ways; the axis knows how far it's squeezed.
+      const stick = STICKS.includes(name);
+      const found = stick ? asAxis : name === "L2" || name === "R2" ? asAxis ?? asButton : asButton ?? asAxis;
+      if (!found) return showStep("That was a button. Push the stick instead.");
+      const same = Object.keys(map).find((k) => {
+        const m = map[k];
+        if ("button" in found) return m.button === found.button;
+        return m.axis === found.axis && Math.abs(m.full - found.full) < 0.1;
+      });
+      if (same) return showStep(`That's the same as ${same}. Try again.`);
+      map[name] = found;
+      step++;
+      showStep();
+    }
+
+    function draw() {
+      const p = pad();
+      if (p) {
+        if (mode === "wait") {
+          map = loadMap(p);
+          if (p.mapping === "standard") { done("This controller needs no setup."); }
+          else if (map) done("Already set up.");
+          else warmup();
+        } else if (mode === "steps") listen(p);
+        else if (mode === "done") {
+          const state = readPad(p, map);
+          const on = BUTTONS.filter((b) => state.buttons[b] > 0.05).map((b) => `${b} ${state.buttons[b].toFixed(2)}`);
+          el("live").textContent =
+            `Left:    ${state.sticks.LX.toFixed(2)}  ${state.sticks.LY.toFixed(2)}\n` +
+            `Right:   ${state.sticks.RX.toFixed(2)}  ${state.sticks.RY.toFixed(2)}\n` +
+            `Pressed: ${on.join(", ") || "nothing"}\n\n${p.id}`;
+        }
+      }
+      requestAnimationFrame(draw); // look again on the next screen refresh
+    }
+
+    el("next").onclick = () => { rest = [...pad().axes]; showStep(); };
+    el("skip").onclick = () => { peak = null; step++; showStep(); };
+    el("again").onclick = warmup;
+    draw();
+  </script>
+</body>
+</html>
