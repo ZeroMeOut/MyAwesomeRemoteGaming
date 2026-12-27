@@ -1,7 +1,7 @@
 import fastapi 
 import threading
 from processes import run
-from game import start_genshin
+from game import start_genshin, stop_genshin
 
 app = fastapi.FastAPI()
 stop_event = threading.Event()
@@ -40,3 +40,9 @@ def start_game():
         return {"message": "Genshin Impact started."}
     else:
         return {"message": "Failed to start Genshin Impact."}
+
+@app.post("/game/stop")
+def stop_game():
+    if stop_genshin():
+        return {"message": "Genshin is closed."}
+    return {"message": "Genshin is still running."}

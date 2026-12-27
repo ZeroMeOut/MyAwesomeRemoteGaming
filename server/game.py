@@ -18,3 +18,13 @@ def start_genshin():
             return True
         time.sleep(1)
     return False
+
+def stop_genshin():
+    if not genshin_running():
+        return True
+    subprocess.run(["schtasks", "/end", "/tn", "Genshin720"])
+    for _ in range(10):
+        if not genshin_running():
+            return True
+        time.sleep(1)
+    return False
