@@ -2,11 +2,16 @@ import fastapi
 import threading
 from pathlib import Path
 from processes import run
+from pydantic import BaseModel
+from fastapi import Depends, Response
 from contextlib import asynccontextmanager
 from fastapi.responses import FileResponse
+from auth import SESSION_SECONDS, log_in, require_session
 from game import genshin_running, start_genshin, stop_genshin
 
 STATIC = Path(__file__).resolve().parent / "static"
+stop_event = threading.Event()
+thread = None
 
 @asynccontextmanager
 async def lifespan(app):
@@ -15,18 +20,26 @@ async def lifespan(app):
     # after yield: runs once at shutdown
     stop_stream()
 
-app = fastapi.FastAPI(lifespan=lifespan)
-stop_event = threading.Event()
-thread = None
-
 def stream_running():
     return thread is not None and thread.is_alive()
+
+class LoginRequest(BaseModel):
+    pin: str
+
+app = fastapi.FastAPI(lifespan=lifespan)
 
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
 
-@app.post("/stream/start")
+@app.post("/login")
+def login(body: LoginRequest, response: Response):
+    token = log_in(body.pin)
+    response.set_cookie("session", token, max_age=SESSION_SECONDS,
+                        httponly=True, samesite="strict")
+    return {"message": "Logged in."}
+
+@app.post("/stream/start", dependencies=[Depends(require_session)])
 def start_stream():
     global thread
     if stream_running():
@@ -36,7 +49,7 @@ def start_stream():
     thread.start()
     return {"message": "Stream started."}
 
-@app.post("/stream/stop")
+@app.post("/stream/stop", dependencies=[Depends(require_session)])
 def stop_stream():
     if not stream_running():
         return {"message": "Stream is not running."}
@@ -46,20 +59,20 @@ def stop_stream():
         return {"message": "Still stopping, try again in a moment."}
     return {"message": "Stream stopped."}
 
-@app.post("/game/start")
+@app.post("/game/start", dependencies=[Depends(require_session)])
 def start_game():
     if start_genshin():
         return {"message": "Genshin Impact started."}
     else:
         return {"message": "Failed to start Genshin Impact."}
 
-@app.post("/game/stop")
+@app.post("/game/stop", dependencies=[Depends(require_session)])
 def stop_game():
     if stop_genshin():
         return {"message": "Genshin is closed."}
     return {"message": "Genshin is still running."}
 
-@app.get("/status")
+@app.get("/status", dependencies=[Depends(require_session)])
 def status():
     return {
         "stream_running": stream_running(),
