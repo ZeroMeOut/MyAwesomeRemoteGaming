@@ -1,13 +1,21 @@
 import fastapi 
 import threading
 from pathlib import Path
-from fastapi.responses import FileResponse
 from processes import run
+from contextlib import asynccontextmanager
+from fastapi.responses import FileResponse
 from game import genshin_running, start_genshin, stop_genshin
 
 STATIC = Path(__file__).resolve().parent / "static"
 
-app = fastapi.FastAPI()
+@asynccontextmanager
+async def lifespan(app):
+    # before yield: runs once at startup
+    yield
+    # after yield: runs once at shutdown
+    stop_stream()
+
+app = fastapi.FastAPI(lifespan=lifespan)
 stop_event = threading.Event()
 thread = None
 
