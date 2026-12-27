@@ -1,6 +1,8 @@
 import uuid
 import httpx
+import asyncio
 import fastapi 
+import gamepad
 import threading
 from pathlib import Path
 from typing import Literal
@@ -10,14 +12,16 @@ from contextlib import asynccontextmanager
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from auth import SESSION_SECONDS, log_in, require_session
-from fastapi import Depends, HTTPException, Request, Response
 from game import genshin_running, start_genshin, stop_genshin
+from fastapi import Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 
 STATIC = Path(__file__).resolve().parent / "static"
 WHEP_URL = "http://127.0.0.1:8889/desktop/whep"
 stop_event = threading.Event()
 thread = None
 stream_quality = None
+input_socket = None      # the phone that controls the gamepad right now
+INPUT_TIMEOUT = 0.3      # let go of everything after this many silent seconds
 
 @asynccontextmanager
 async def lifespan(app):
@@ -119,3 +123,39 @@ async def watch_stop(session_id: uuid.UUID):
     async with httpx.AsyncClient() as client:
         await client.delete(f"{WHEP_URL}/{session_id}")
     return {"message": "Stopped watching."}
+
+@app.websocket("/input")
+async def controller_input(ws: WebSocket):
+    global input_socket
+    try:
+        require_session(ws.cookies.get("session"))
+    except HTTPException:
+        await ws.close()  # not logged in, so refuse the connection
+        return
+    await ws.accept()
+
+    try:
+        gamepad.init_gamepad()
+    except Exception as error:
+        print("Could not create the virtual controller:", error)
+        await ws.close(1011, "No virtual controller. Is ViGEmBus installed?")
+        return
+
+    input_socket = ws  # the newest phone takes over from any older one
+    try:
+        while input_socket is ws:
+            try:
+                state = await asyncio.wait_for(ws.receive_json(), INPUT_TIMEOUT)
+            except TimeoutError:
+                gamepad.release()
+                continue
+            if input_socket is ws:
+                gamepad.apply(state)
+    except WebSocketDisconnect:
+        pass
+    except (AttributeError, KeyError, TypeError, ValueError):
+        await ws.close(1003, "That message wasn't a controller state.")
+    finally:
+        if input_socket is ws:
+            input_socket = None
+            gamepad.release()
