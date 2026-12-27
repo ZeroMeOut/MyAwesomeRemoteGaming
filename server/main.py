@@ -36,7 +36,7 @@ def index():
 def login(body: LoginRequest, response: Response):
     token = log_in(body.pin)
     response.set_cookie("session", token, max_age=SESSION_SECONDS,
-                        httponly=True, samesite="strict")
+                        httponly=True, samesite="strict", secure=True)
     return {"message": "Logged in."}
 
 @app.post("/stream/start", dependencies=[Depends(require_session)])
