@@ -1,0 +1,47 @@
+logLevel: info
+
+# --- Auth: only localhost may publish; only tailnet + localhost may read ---
+authMethod: internal
+authInternalUsers:
+  - user: any
+    pass:
+    ips: ["127.0.0.1", "::1"]
+    permissions:
+      - action: publish
+        path: desktop
+      - action: read
+        path: desktop
+      - action: api
+  - user: any
+    pass:
+    ips: ["100.64.0.0/10", "fd7a:115c:a1e0::/48"]
+    permissions:
+      - action: read
+        path: desktop
+
+# --- Control API, localhost only (the host app will use this later) ---
+api: true
+apiAddress: 127.0.0.1:9997
+
+# --- Ingest from FFmpeg ---
+rtsp: true
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+
+# --- Not needed ---
+rtmp: false
+hls: false
+srt: false
+moq: false   # uncomment if your version has the MoQ server
+
+# --- WebRTC to the browser ---
+webrtc: true
+webrtcAddress: 127.0.0.1:8889          # web page + WHEP signaling (HTTP)
+webrtcLocalUDPAddress: :8189  # media (UDP)
+webrtcAdditionalHosts: ["100.108.142.82"]   # <-- your `tailscale ip -4`
+webrtcICEServers2: []         # no STUN/TURN needed inside the tailnet
+
+paths:
+  desktop:
+    source: publisher
+    maxReaders: 1
