@@ -9,12 +9,19 @@
     body { font: 1rem/1.5 system-ui, sans-serif; max-width: 26rem; margin: 0 auto; padding: 1.5rem 1rem; }
     .row { display: flex; align-items: center; gap: .5rem; margin: 1rem 0; }
     .row p { flex: 1; margin: 0; }
-    button { font: inherit; min-height: 44px; padding: 0 1.1rem; }
+    button, input { font: inherit; min-height: 44px; padding: 0 1.1rem; }
   </style>
 </head>
 <body>
   <h1>My Lame Remote Gaming</h1>
 
+  <form id="login" hidden>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
+    <button>Log in</button>
+  </form>
+
+  <div id="controls" hidden>
   <div class="row">
     <p>Game: <strong id="game-state">checking…</strong></p>
     <button id="game-start" disabled>Start</button>
@@ -28,6 +35,7 @@
   </div>
 
   <p><a id="watch" target="_blank" rel="noopener">Watch the stream</a></p>
+  </div>
   <p id="message" role="status"></p>
 
   <script>
@@ -44,12 +52,20 @@
       el(`${name}-stop`).disabled = busy || !running;
     }
 
+    // Show either the PIN form or the controls.
+    function showLogin(needed) {
+      el("login").hidden = !needed;
+      el("controls").hidden = needed;
+    }
+
     async function refresh() {
       if (busy) return;
       try {
         const response = await fetch("/status");
+        if (response.status === 401) return showLogin(true);
         if (!response.ok) throw new Error();
         const status = await response.json();
+        showLogin(false);
         if (busy) return; // a button was pressed while we were waiting
         show("game", status.genshin_running);
         show("stream", status.stream_running);
@@ -63,7 +79,7 @@
 
     async function send(path) {
       busy = true;
-      document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      document.querySelectorAll("#controls button").forEach((b) => (b.disabled = true));
       el("message").textContent = "Working…";
       try {
         const response = await fetch(path, { method: "POST" });
@@ -75,6 +91,24 @@
       busy = false;
       refresh();
     }
+
+    el("login").onsubmit = async (event) => {
+      event.preventDefault(); // don't reload the page
+      try {
+        const response = await fetch("/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: el("pin").value }),
+        });
+        // Errors we expect (wrong PIN, too many tries) come with a "detail" text.
+        const body = await response.json();
+        el("message").textContent = response.ok ? "" : body.detail;
+      } catch {
+        el("message").textContent = "That didn't work. Check the terminal on the PC.";
+      }
+      el("pin").value = "";
+      refresh();
+    };
 
     el("game-start").onclick = () => send("/game/start");
     el("game-stop").onclick = () => {
