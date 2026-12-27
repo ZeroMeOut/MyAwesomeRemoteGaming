@@ -1,11 +1,10 @@
 """Starts, watches and stops MediaMTX and FFmpeg."""
 
-import socket
-import subprocess
 import time
-from pathlib import Path
+import socket
 import threading
-
+import subprocess
+from pathlib import Path
 from game import genshin_running
 
 # Built from this file's location, so it works from any folder.
