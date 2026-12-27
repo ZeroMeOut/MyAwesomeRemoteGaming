@@ -3,18 +3,20 @@ import httpx
 import fastapi 
 import threading
 from pathlib import Path
+from typing import Literal
 from processes import run
 from pydantic import BaseModel
-from fastapi import Depends, HTTPException, Request, Response
 from contextlib import asynccontextmanager
 from fastapi.responses import FileResponse
 from auth import SESSION_SECONDS, log_in, require_session
+from fastapi import Depends, HTTPException, Request, Response
 from game import genshin_running, start_genshin, stop_genshin
 
 STATIC = Path(__file__).resolve().parent / "static"
 WHEP_URL = "http://127.0.0.1:8889/desktop/whep"
 stop_event = threading.Event()
 thread = None
+stream_quality = None
 
 @asynccontextmanager
 async def lifespan(app):
@@ -42,15 +44,21 @@ def login(body: LoginRequest, response: Response):
                         httponly=True, samesite="strict", secure=True)
     return {"message": "Logged in."}
 
-@app.post("/stream/start", dependencies=[Depends(require_session)])
-def start_stream():
-    global thread
+@app.post("/stream/start/{quality}", dependencies=[Depends(require_session)])
+def start_stream(quality: Literal["high", "low"]):
+    global thread, stream_quality
     if stream_running():
-        return {'message': 'Stream already running'}
+        if quality == stream_quality:
+            return {"message": "Stream already running."}
+        # FFmpeg can't change quality while it runs, so restart it.
+        stop_stream()
+        if stream_running():
+            return {"message": "Still stopping, try again in a moment."}
     stop_event.clear()
-    thread = threading.Thread(target=run, args=(stop_event,))
+    stream_quality = quality
+    thread = threading.Thread(target=run, args=(stop_event, quality))
     thread.start()
-    return {"message": "Stream started."}
+    return {"message": f"Stream started in {quality} quality."}
 
 @app.post("/stream/stop", dependencies=[Depends(require_session)])
 def stop_stream():
@@ -79,6 +87,7 @@ def stop_game():
 def status():
     return {
         "stream_running": stream_running(),
+        "stream_quality": stream_quality,
         "genshin_running": genshin_running(),
     }
 

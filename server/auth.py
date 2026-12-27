@@ -1,15 +1,9 @@
 ## Honestly this is not really needed because everything is private, but just incase it's a shared tailnet or something idk
-
-import secrets
 import time
-import tomllib
-from pathlib import Path
-
+import secrets
+from config import PIN
 from fastapi import Cookie, HTTPException
 
-ROOT = Path(__file__).resolve().parent.parent
-with open(ROOT / "config.toml", "rb") as f:
-    PIN = tomllib.load(f)["pin"]
 
 SESSION_SECONDS = 12 * 60 * 60
 MAX_WRONG = 5
