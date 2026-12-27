@@ -1,5 +1,6 @@
-import subprocess
 import time
+import subprocess
+
 
 def genshin_running():
     result = subprocess.run(
