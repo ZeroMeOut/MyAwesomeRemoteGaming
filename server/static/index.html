@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Lame Remote Gaming</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 1rem/1.5 system-ui, sans-serif; max-width: 26rem; margin: 0 auto; padding: 1.5rem 1rem; }
+    .row { display: flex; align-items: center; gap: .5rem; margin: 1rem 0; }
+    .row p { flex: 1; margin: 0; }
+    button { font: inherit; min-height: 44px; padding: 0 1.1rem; }
+  </style>
+</head>
+<body>
+  <h1>My Lame Remote Gaming</h1>
+
+  <div class="row">
+    <p>Game: <strong id="game-state">checking…</strong></p>
+    <button id="game-start" disabled>Start</button>
+    <button id="game-stop" disabled>Stop</button>
+  </div>
+
+  <div class="row">
+    <p>Stream: <strong id="stream-state">checking…</strong></p>
+    <button id="stream-start" disabled>Start</button>
+    <button id="stream-stop" disabled>Stop</button>
+  </div>
+
+  <p><a id="watch" target="_blank" rel="noopener">Watch the stream</a></p>
+  <p id="message" role="status"></p>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    let busy = false; // true while a button's request is running
+
+    // The video comes from MediaMTX, on the same PC but a different port.
+    el("watch").href = `http://${location.hostname}:8889/desktop`;
+
+    // Show one row's state, and enable only the button that makes sense.
+    function show(name, running) {
+      el(`${name}-state`).textContent = running ? "on" : "off";
+      el(`${name}-start`).disabled = busy || running;
+      el(`${name}-stop`).disabled = busy || !running;
+    }
+
+    async function refresh() {
+      if (busy) return;
+      try {
+        const response = await fetch("/status");
+        if (!response.ok) throw new Error();
+        const status = await response.json();
+        if (busy) return; // a button was pressed while we were waiting
+        show("game", status.genshin_running);
+        show("stream", status.stream_running);
+      } catch {
+        for (const name of ["game", "stream"]) {
+          el(`${name}-state`).textContent = "can't reach the PC";
+          el(`${name}-start`).disabled = el(`${name}-stop`).disabled = true;
+        }
+      }
+    }
+
+    async function send(path) {
+      busy = true;
+      document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      el("message").textContent = "Working…";
+      try {
+        const response = await fetch(path, { method: "POST" });
+        if (!response.ok) throw new Error();
+        el("message").textContent = (await response.json()).message;
+      } catch {
+        el("message").textContent = "That didn't work. Check the terminal on the PC.";
+      }
+      busy = false;
+      refresh();
+    }
+
+    el("game-start").onclick = () => send("/game/start");
+    el("game-stop").onclick = () => {
+      if (confirm("Force Genshin to close?")) send("/game/stop");
+    };
+    el("stream-start").onclick = () => send("/stream/start");
+    el("stream-stop").onclick = () => send("/stream/stop");
+
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>
