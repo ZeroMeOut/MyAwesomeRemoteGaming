@@ -32,11 +32,11 @@ rtspTransports: [tcp]
 rtmp: false
 hls: false
 srt: false
-# moq: false   # uncomment if your version has the MoQ server
+moq: false   # uncomment if your version has the MoQ server
 
 # --- WebRTC to the browser ---
 webrtc: true
-webrtcAddress: :8889          # web page + WHEP signaling (HTTP)
+webrtcAddress: 127.0.0.1:8889          # web page + WHEP signaling (HTTP)
 webrtcLocalUDPAddress: :8189  # media (UDP)
 webrtcAdditionalHosts: ["100.108.142.82"]   # <-- your `tailscale ip -4`
 webrtcICEServers2: []         # no STUN/TURN needed inside the tailnet
