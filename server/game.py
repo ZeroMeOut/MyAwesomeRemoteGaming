@@ -11,13 +11,10 @@ def genshin_running():
 
 def start_genshin():
     if genshin_running():
-        print("Genshin is already running")
-    else:
-        subprocess.run(["schtasks", "/run", "/tn", "Genshin720"], check=True)
-        for _ in range(30):
-            if genshin_running():
-                print("Genshin started")
-                break
-            time.sleep(1)
-        else:
-            print("Genshin did not start within 30 seconds")
+        return True
+    subprocess.run(["schtasks", "/run", "/tn", "Genshin720"], check=True)
+    for _ in range(30):
+        if genshin_running():
+            return True
+        time.sleep(1)
+    return False
