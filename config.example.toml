@@ -1,0 +1,13 @@
+# Copy this file to config.toml and fill in your own values.
+# config.toml is ignored by Git, so your PIN stays on your PC.
+
+# What you type to log in. Keep the quotes.
+pin = "change-me"
+
+# Full path to ffmpeg.exe, version 8.1 or newer.
+# Single quotes, so the backslashes are kept as they are.
+ffmpeg = 'C:\path\to\ffmpeg.exe'
+
+# The recording device that hears what your PC plays. List yours with:
+#   ffmpeg -hide_banner -list_devices true -f dshow -i dummy
+audio_device = "Stereo Mix (Realtek(R) Audio)"

@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>My Lame Remote Gaming</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 1rem/1.5 system-ui, sans-serif; max-width: 26rem; margin: 0 auto; padding: 1.5rem 1.25rem; }
+    h1 { font-size: 1.35rem; margin: 0 0 1.5rem; }
+    button, input { font: inherit; box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 1rem; }
+    [hidden] { display: none !important; }
+
+    #login { display: grid; gap: .5rem; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem .75rem; margin-bottom: 1.75rem; }
+    .row p { grid-column: 1 / -1; margin: 0; }
+    #quality { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 .75rem; border: 0; margin: 0; padding: 0; }
+    #quality label { display: flex; align-items: center; gap: .5rem; min-height: 48px; }
+    #quality input { width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; }
+    #pad { margin-bottom: 1.75rem; }
+    #pad label { display: flex; align-items: center; gap: .5rem; min-height: 48px; }
+    #pad input { width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; }
+    #pad p { margin: 0; }
+    #watch { min-height: 56px; font-weight: 600; }
+
+    /* The player covers the whole screen. */
+    #player { position: fixed; inset: 0; background: #000; color: #fff; overflow: hidden; }
+    #stage { position: absolute; inset: 0; display: grid; place-items: center; }
+    #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    #overlay {
+      position: absolute; top: max(.75rem, env(safe-area-inset-top)); right: max(.75rem, env(safe-area-inset-right));
+      display: flex; gap: .5rem; transition: opacity .3s;
+    }
+    #overlay button { width: auto; border: 0; border-radius: 6px; background: rgb(0 0 0 / .65); color: #fff; }
+    #overlay button[aria-pressed=true] { background: #fff; color: #000; }
+    #player.idle #overlay { opacity: 0; pointer-events: none; }
+
+    /* A phone held upright: turn the picture sideways so it still fills the screen. */
+    @media (pointer: coarse) and (orientation: portrait) {
+      #stage { inset: 0 auto auto 100%; width: 100dvh; height: 100dvw; transform-origin: 0 0; transform: rotate(90deg); }
+    }
+  </style>
+</head>
+<body>
+  <h1>My Lame Remote Gaming</h1>
+
+  <form id="login" hidden>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
+    <button>Log in</button>
+  </form>
+
+  <div id="controls" hidden>
+  <div class="row">
+    <p>Game: <strong id="game-state">checking…</strong></p>
+    <button id="game-start" disabled>Start</button>
+    <button id="game-stop" disabled>Stop</button>
+  </div>
+
+  <div class="row">
+    <p>Stream: <strong id="stream-state">checking…</strong></p>
+    <button id="stream-start" disabled>Start</button>
+    <button id="stream-stop" disabled>Stop</button>
+    <fieldset id="quality" aria-label="Quality">
+      <label><input type="radio" name="quality" value="high" checked> High (Wi-Fi)</label>
+      <label><input type="radio" name="quality" value="low"> Low (mobile)</label>
+    </fieldset>
+  </div>
+
+  <div id="pad">
+    <label><input type="checkbox" id="use-pad" autocomplete="off"> Use controller</label>
+    <p id="pad-state" role="status"></p>
+    <p id="pad-setup" hidden><a href="/static/controller.html">Set it up</a>, then come back here.</p>
+  </div>
+
+  <button id="watch">Watch</button>
+  </div>
+  <p id="message" role="status"></p>
+
+  <div id="player" hidden>
+    <div id="stage">
+      <p>Connecting…</p>
+      <video id="video" autoplay muted playsinline></video>
+      <div id="overlay">
+        <button id="tap" aria-pressed="false">Tap to click</button>
+        <button id="hang-up">Stop watching</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/gamepad.js"></script>
+  <script>
+    const el = (id) => document.getElementById(id);
+    let streaming = false;
+    let busy = false; // true while a button's request is running
+
+    // Show one row's state, and enable only the button that makes sense.
+    function show(name, running) {
+      el(`${name}-state`).textContent = running ? "on" : "off";
+      el(`${name}-start`).disabled = busy || running;
+      el(`${name}-stop`).disabled = busy || !running;
+    }
+
+    // Show either the PIN form or the controls.
+    function showLogin(needed) {
+      el("login").hidden = !needed;
+      el("controls").hidden = needed;
+    }
+
+    async function refresh() {
+      if (busy) return;
+      try {
+        const response = await fetch("/status");
+        if (response.status === 401) return showLogin(true);
+        if (!response.ok) throw new Error();
+        const status = await response.json();
+        showLogin(false);
+        if (busy) return; // a button was pressed while we were waiting
+        show("game", status.genshin_running);
+        show("stream", status.stream_running);
+        streaming = status.stream_running;
+        if (streaming) document.querySelector(`[name=quality][value=${status.stream_quality}]`).checked = true;
+        el("quality").disabled = false;
+      } catch {
+        for (const name of ["game", "stream"]) {
+          el(`${name}-state`).textContent = "can't reach the PC";
+          el(`${name}-start`).disabled = el(`${name}-stop`).disabled = true;
+        }
+      }
+    }
+
+    async function send(path) {
+      busy = true;
+      document.querySelectorAll(".row button").forEach((b) => (b.disabled = true));
+      el("quality").disabled = true;
+      el("message").textContent = "Working…";
+      try {
+        const response = await fetch(path, { method: "POST" });
+        if (!response.ok) throw new Error();
+        el("message").textContent = (await response.json()).message;
+      } catch {
+        el("message").textContent = "That didn't work. Check the terminal on the PC.";
+      }
+      busy = false;
+      refresh();
+    }
+
+    let pc = null;      // the WebRTC connection
+    let session = null; // its address, needed to hang up
+
+    async function watch() {
+      hangUp(); // close any old connection first
+      openPlayer();
+      try {
+        const connection = (pc = new RTCPeerConnection());
+        pc.onconnectionstatechange = () => {
+          if (pc === connection && connection.connectionState === "failed") {
+            hangUp();
+            el("message").textContent = "The video stopped or couldn't connect.";
+          }
+        };
+        pc.addTransceiver("video", { direction: "recvonly" });
+        pc.addTransceiver("audio", { direction: "recvonly" });
+        pc.ontrack = (event) => (el("video").srcObject = event.streams[0]);
+
+        // 1. Make the offer. Give the browser up to 1 second to add its addresses.
+        await pc.setLocalDescription();
+        for (let i = 0; i < 20 && pc.iceGatheringState !== "complete"; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+
+        // 2. Send it to our server, which passes it to MediaMTX.
+        const response = await fetch("/whep", {
+          method: "POST",
+          headers: { "Content-Type": "application/sdp" },
+          body: pc.localDescription.sdp,
+        });
+        if (!response.ok) throw new Error((await response.json()).detail);
+
+        // 3. Use the answer. The video starts by itself after this.
+        session = response.headers.get("Location");
+        await pc.setRemoteDescription({ type: "answer", sdp: await response.text() });
+        playWithSound();
+        el("message").textContent = "";
+      } catch (error) {
+        const closedByYou = el("player").hidden; // while it was still connecting
+        hangUp();
+        if (!closedByYou) el("message").textContent = error.message;
+      }
+    }
+
+    // Browsers may refuse sound until you tap. If so, play silently for now.
+    async function playWithSound() {
+      const video = el("video");
+      video.muted = false;
+      try {
+        await video.play();
+      } catch {
+        video.muted = true;
+        video.play().catch(() => {});
+      }
+    }
+
+    function hangUp() {
+      if (session) fetch(session, { method: "DELETE", keepalive: true });
+      if (pc) pc.close();
+      session = pc = null;
+      el("video").srcObject = null;
+      el("player").hidden = true;
+      if (document.fullscreenElement) document.exitFullscreen();
+    }
+
+    async function openPlayer() {
+      el("message").textContent = "";
+      el("player").hidden = false;
+      armTap(false);
+      showButtons();
+      // iPhones don't allow these two. The page's CSS covers that case.
+      try {
+        await el("player").requestFullscreen({ navigationUI: "hide" });
+        await screen.orientation.lock("landscape");
+      } catch {}
+    }
+
+    // Show the buttons for 3 seconds after each tap, so they don't cover the game.
+    let hideTimer;
+    function showButtons() {
+      el("player").classList.remove("idle");
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => el("player").classList.add("idle"), 3000);
+    }
+
+    // "Tap to click": the next tap on the video becomes one click in the game.
+    // It switches itself off after that, so a stray tap never clicks anything.
+    let tapArmed = false;
+    function armTap(on, text = on ? "Now tap the game" : "Tap to click") {
+      tapArmed = on;
+      el("tap").setAttribute("aria-pressed", on);
+      el("tap").textContent = text;
+    }
+
+    // Where on the picture was that? 0 to 1 each way, or null for the black bars.
+    function spotOnVideo(event) {
+      const video = el("video");
+      const box = video.getBoundingClientRect();
+      // An upright phone shows the picture turned sideways, so turn the tap back.
+      const turned = matchMedia("(pointer: coarse) and (orientation: portrait)").matches;
+      const [x, y, width, height] = turned
+        ? [event.clientY - box.top, box.right - event.clientX, box.height, box.width]
+        : [event.clientX - box.left, event.clientY - box.top, box.width, box.height];
+      const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
+      const shownWidth = video.videoWidth * scale, shownHeight = video.videoHeight * scale;
+      const spot = { x: (x - (width - shownWidth) / 2) / shownWidth, y: (y - (height - shownHeight) / 2) / shownHeight };
+      return spot.x >= 0 && spot.x <= 1 && spot.y >= 0 && spot.y <= 1 ? spot : null;
+    }
+
+    el("tap").onclick = () => armTap(!tapArmed);
+    el("player").addEventListener("click", async (event) => {
+      if (!tapArmed || event.target.closest("button")) return;
+      const spot = spotOnVideo(event);
+      if (!spot) return;
+      armTap(false, "Clicking…");
+      let result = "Clicked. Tap to click again";
+      try {
+        const response = await fetch("/game/click", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(spot),
+        });
+        if (!response.ok) result = (await response.json()).detail;
+      } catch {
+        result = "That didn't work. Try again";
+      }
+      if (!tapArmed) armTap(false, result);
+      showButtons();
+    });
+
+    el("player").addEventListener("pointerup", showButtons);
+    el("player").addEventListener("click", () => {
+      if (el("video").muted) playWithSound(); // a tap allows sound
+    });
+    el("player").addEventListener("mousemove", showButtons);
+
+    // Leaving full screen, such as with Android's back gesture, also hangs up.
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement) hangUp();
+    });
+
+    // --- Controller: read it here, send it to the PC ---
+
+    let socket = null;
+    let lastSent = 0;
+    let padId = null, padMap = null; // the saved setup for the current controller
+
+    function padMessage(text, needsSetup = false) {
+      if (el("pad-state").textContent !== text) el("pad-state").textContent = text;
+      el("pad-setup").hidden = !needsSetup;
+    }
+
+    function connectPad() {
+      const mine = (socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/input`));
+      mine.onclose = (event) => {
+        if (socket !== mine) return; // you switched it off, or a newer one replaced it
+        socket = null;
+        if (event.code === 1006 || event.code === 1012) {
+          setTimeout(() => { if (el("use-pad").checked && !socket) connectPad(); }, 1000);
+        } else {
+          // The PC said no on purpose, so don't keep trying.
+          el("use-pad").checked = false;
+          padMessage(event.reason || "Stopped. Another device may have taken over.");
+        }
+      };
+    }
+
+    function sendPad(now) {
+      if (!el("use-pad").checked) return;
+      requestAnimationFrame(sendPad); // again on the next screen refresh
+      if (now - lastSent < 15) return; // about 60 a second is plenty
+
+      const pad = navigator.getGamepads().find((p) => p);
+      if (!pad) return padMessage("Press a button on the controller…");
+      if (pad.id !== padId) { padId = pad.id; padMap = loadMap(pad); }
+      const state = readPad(pad, padMap);
+      if (!state) return padMessage("This controller needs a quick setup.", true);
+      if (socket?.readyState !== WebSocket.OPEN) return padMessage("Connecting to the PC…");
+
+      padMessage("Controlling the PC.");
+      // Still sending the last one? Skip this one, so old input never piles up.
+      if (socket.bufferedAmount > 0) return;
+      socket.send(JSON.stringify(state));
+      lastSent = now;
+    }
+
+    el("use-pad").onchange = () => {
+      padMessage("");
+      padId = null;
+      const old = socket;
+      socket = null;
+      old?.close(); // the PC lets go of every button when this closes
+      if (el("use-pad").checked) {
+        connectPad();
+        requestAnimationFrame(sendPad);
+      }
+    };
+
+    el("watch").onclick = watch;
+    el("hang-up").onclick = hangUp;
+    window.addEventListener("pagehide", hangUp); // closing the tab hangs up too
+
+    el("login").onsubmit = async (event) => {
+      event.preventDefault(); // don't reload the page
+      try {
+        const response = await fetch("/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: el("pin").value }),
+        });
+        // Errors we expect (wrong PIN, too many tries) come with a "detail" text.
+        const body = await response.json();
+        el("message").textContent = response.ok ? "" : body.detail;
+      } catch {
+        el("message").textContent = "That didn't work. Check the terminal on the PC.";
+      }
+      el("pin").value = "";
+      refresh();
+    };
+
+    el("game-start").onclick = () => send("/game/start");
+    el("game-stop").onclick = () => {
+      if (confirm("Force Genshin to close?")) send("/game/stop");
+    };
+    const startStream = () =>
+      send("/stream/start/" + document.querySelector("[name=quality]:checked").value);
+    el("stream-start").onclick = startStream;
+    // Changing quality while it's on restarts the stream with the new one.
+    el("quality").onchange = () => { if (streaming) startStream(); };
+    el("stream-stop").onclick = () => send("/stream/stop");
+
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>
