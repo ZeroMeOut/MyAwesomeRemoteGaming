@@ -1,13 +1,17 @@
 """Starts, watches and stops MediaMTX and FFmpeg."""
 
+import os
 import time
+import shutil
 import socket
 import threading
 import subprocess
 from game import genshin_running
-from config import AUDIO_DEVICE, FFMPEG, ROOT
+from config import AUDIO_DEVICE, FFMPEG, ROOT, TAILSCALE_IP
 
 MEDIAMTX_DIR = ROOT / "mediamtx"
+# Where the Windows installer puts it, in case it isn't on PATH.
+TAILSCALE_EXE = r"C:\Program Files\Tailscale\tailscale.exe"
 
 RTSP_PORT = 8554
 STREAM_URL = f"rtsp://127.0.0.1:{RTSP_PORT}/desktop"
@@ -34,16 +38,43 @@ def is_running(process):
 def stop(process):
     if is_running(process):
         process.terminate()
-        process.wait(timeout=5)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def tailscale_ip():
+    """This PC's Tailscale IP, from config.toml or from Tailscale itself."""
+    if TAILSCALE_IP:
+        return TAILSCALE_IP
+    exe = shutil.which("tailscale") or TAILSCALE_EXE
+    try:
+        result = subprocess.run([exe, "ip", "-4"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    lines = result.stdout.split()
+    return lines[0] if result.returncode == 0 and lines else None
 
 
 def start_mediamtx():
     if port_open(RTSP_PORT):
         raise RuntimeError(f"Port {RTSP_PORT} is in use. Is MediaMTX already running?")
 
+    # MediaMTX reads MTX_<SETTING> variables over mediamtx.yml, so the IP
+    # doesn't have to be written into the file.
+    env = os.environ.copy()
+    ip = tailscale_ip()
+    if ip:
+        env["MTX_WEBRTCADDITIONALHOSTS"] = ip
+    else:
+        print("Couldn't get the Tailscale IP. Is Tailscale running? "
+              "Devices on the tailnet may not get video.")
+
     process = subprocess.Popen(
         [str(MEDIAMTX_DIR / "mediamtx.exe"), str(MEDIAMTX_DIR / "mediamtx.yml")],
-        cwd=MEDIAMTX_DIR,
+        cwd=MEDIAMTX_DIR, env=env,
     )
 
     # Wait until it accepts connections, or FFmpeg would fail to connect.
@@ -81,9 +112,14 @@ def start_ffmpeg(quality):
     ])
 
 
-def run(stop_event: threading.Event, quality="high"):
-    """Keep the stream going while Genshin is open. Ctrl+C stops everything."""
-    mediamtx = start_mediamtx()
+def run(stop_event: threading.Event, quality="high", mediamtx=None):
+    """Keep the stream going while Genshin is open. Ctrl+C stops everything.
+
+    Pass a MediaMTX that is already started, or leave it out to start one here.
+    Raises RuntimeError if MediaMTX stops without being asked to.
+    """
+    if mediamtx is None:
+        mediamtx = start_mediamtx()
     ffmpeg = None
     print("MediaMTX is ready. Waiting for Genshin...")
     try:
@@ -92,9 +128,9 @@ def run(stop_event: threading.Event, quality="high"):
                 print("Starting FFmpeg")
                 ffmpeg = start_ffmpeg(quality)
             stop_event.wait(CHECK_SECONDS)
-            
+
         if not stop_event.is_set():
-            print("MediaMTX stopped unexpectedly.")
+            raise RuntimeError("MediaMTX stopped unexpectedly. See the terminal on the PC.")
     except KeyboardInterrupt:
         print("Stopping...")
     finally:

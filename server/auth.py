@@ -25,8 +25,13 @@ def log_in(pin):
             locked_until = time.time() + LOCK_SECONDS
         raise HTTPException(401, "Wrong PIN.")
     wrong = 0
+    now = time.time()
+    # Forget logins that have run out, so the list doesn't grow forever.
+    for old, expires in list(sessions.items()):
+        if expires < now:
+            del sessions[old]
     token = secrets.token_urlsafe(32)
-    sessions[token] = time.time() + SESSION_SECONDS
+    sessions[token] = now + SESSION_SECONDS
     return token
 
 

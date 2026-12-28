@@ -1,6 +1,8 @@
 logLevel: info
 
-# --- Auth: only localhost may publish; only tailnet + localhost may read ---
+# --- Auth: only this PC may publish or read ---
+# Viewers never talk to MediaMTX directly. The FastAPI server checks their
+# login, then passes the video request on from 127.0.0.1 (see /whep in main.py).
 authMethod: internal
 authInternalUsers:
   - user: any
@@ -12,14 +14,8 @@ authInternalUsers:
       - action: read
         path: desktop
       - action: api
-  - user: any
-    pass:
-    ips: ["100.64.0.0/10", "fd7a:115c:a1e0::/48"]
-    permissions:
-      - action: read
-        path: desktop
 
-# --- Control API, localhost only (the host app will use this later) ---
+# --- Control API, localhost only (not used by the server yet) ---
 api: true
 apiAddress: 127.0.0.1:9997
 
@@ -32,13 +28,15 @@ rtspTransports: [tcp]
 rtmp: false
 hls: false
 srt: false
-moq: false   # uncomment if your version has the MoQ server
+moq: false
 
 # --- WebRTC to the browser ---
 webrtc: true
-webrtcAddress: 127.0.0.1:8889          # web page + WHEP signaling (HTTP)
-webrtcLocalUDPAddress: :8189  # media (UDP)
-webrtcAdditionalHosts: ["100.108.142.82"]   # <-- your `tailscale ip -4`
+webrtcAddress: 127.0.0.1:8889 # WHEP signaling, reached only through FastAPI
+webrtcLocalUDPAddress: :8189  # media (UDP), goes straight to the viewer
+# This PC's Tailscale IP. Left empty here: processes.py sets it when it starts
+# MediaMTX, through the MTX_WEBRTCADDITIONALHOSTS environment variable.
+webrtcAdditionalHosts: []
 webrtcICEServers2: []         # no STUN/TURN needed inside the tailnet
 
 paths:

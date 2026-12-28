@@ -1,0 +1,4 @@
+# Store text files with LF line endings, and check them out as LF on every OS.
+# The project folder is shared between Windows and Linux, so this keeps Git
+# from showing every file as changed after an editor saves CRLF.
+* text=auto eol=lf

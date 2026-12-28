@@ -118,6 +118,7 @@
         if (busy) return; // a button was pressed while we were waiting
         show("game", status.genshin_running);
         show("stream", status.stream_running);
+        if (status.stream_error) el("stream-state").textContent = `off (${status.stream_error})`;
         streaming = status.stream_running;
         if (streaming) document.querySelector(`[name=quality][value=${status.stream_quality}]`).checked = true;
         el("quality").disabled = false;
@@ -134,12 +135,14 @@
       document.querySelectorAll(".row button").forEach((b) => (b.disabled = true));
       el("quality").disabled = true;
       el("message").textContent = "Working…";
+      const failed = "That didn't work. Check the terminal on the PC.";
       try {
         const response = await fetch(path, { method: "POST" });
-        if (!response.ok) throw new Error();
-        el("message").textContent = (await response.json()).message;
+        const body = await response.json().catch(() => ({}));
+        // Errors from the server come with a "detail" text, so show that.
+        el("message").textContent = (response.ok ? body.message : body.detail) || failed;
       } catch {
-        el("message").textContent = "That didn't work. Check the terminal on the PC.";
+        el("message").textContent = failed;
       }
       busy = false;
       refresh();

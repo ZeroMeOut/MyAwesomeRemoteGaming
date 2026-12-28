@@ -11,3 +11,7 @@ ffmpeg = 'C:\path\to\ffmpeg.exe'
 # The recording device that hears what your PC plays. List yours with:
 #   ffmpeg -hide_banner -list_devices true -f dshow -i dummy
 audio_device = "Stereo Mix (Realtek(R) Audio)"
+
+# Optional. The server asks Tailscale for this PC's IP when it starts the
+# stream (`tailscale ip -4`). Only set this if that doesn't work for you.
+# tailscale_ip = "100.x.y.z"

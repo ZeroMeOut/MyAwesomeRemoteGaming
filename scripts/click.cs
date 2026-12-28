@@ -15,10 +15,30 @@ using System.Threading;
 
 static class Click
 {
-    // The exit code shows up as "Last Run Result" in Task Scheduler.
+    // The exit code shows up as "Last Run Result" in Task Scheduler. It's also
+    // written to click-result.txt, because the server can't see the exit code.
     const int Clicked = 0, NoRequest = 1, NoWindow = 2, Covered = 3, Refused = 4;
 
+    static string Folder()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Path.Combine(local, "MyLameCloudGaming");
+    }
+
     static int Main()
+    {
+        int result = Run();
+        try
+        {
+            File.WriteAllText(Path.Combine(Folder(), "click-result.txt"),
+                              result.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return result;
+    }
+
+    static int Run()
     {
         SetProcessDpiAwarenessContext(new IntPtr(-4)); // use real pixels on scaled screens
 
@@ -56,8 +76,7 @@ static class Click
         x = y = 0;
         try
         {
-            string folder = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            FileInfo file = new FileInfo(Path.Combine(folder, "MyLameCloudGaming", "click.txt"));
+            FileInfo file = new FileInfo(Path.Combine(Folder(), "click.txt"));
             if (!file.Exists || file.Length > 100) return false;
             if (Math.Abs((DateTime.UtcNow - file.LastWriteTimeUtc).TotalSeconds) > 10) return false;
 
