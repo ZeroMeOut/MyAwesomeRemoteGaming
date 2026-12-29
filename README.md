@@ -2,7 +2,7 @@
 A little remote gaming setup I made to play a certain gacha anime game, using mediamtx, ffmpeg, vigembus, and tailscale.
 
 ## Smol video showcase
-To Be Added
+[YouTube Link](https://youtu.be/vD1kf975plE)
 
 
 ## Prerequisites
