@@ -12,13 +12,13 @@ To Be Added
 | What | Why | Notes |
 |---|---|---|
 | Windows 11 or an up-to-date Windows 10 | Window capture, scheduled tasks, virtual controller | Everything here is Windows-only |
-| Intel GPU with Quick Sync | The video is encoded with `h264_qsv` | Integrated Intel graphics is fine. Other GPUs need a different encoder in `server/processes.py` |
+| Intel, NVIDIA or AMD GPU | Encodes the video | Pick yours with `encoder` in `config.toml`. **Only Intel has been tested**, and integrated Intel graphics is fine |
 | Genshin Impact | The game | You need the full path to `GenshinImpact.exe` |
 | [Git](https://git-scm.com/download/win) | To get this repo | |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | Installs Python 3.14 and the packages | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
-| [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) **8.1 or newer**, full build | Captures and encodes the game | Needs `gfxcapture` and `h264_qsv` (see the check below) |
-| [MediaMTX](https://github.com/bluenviron/mediamtx/releases) | Sends the video to the browser | `mediamtx_vX.Y.Z_windows_amd64.zip` |
-| [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver | The virtual Xbox controller |  |
+| [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) **8.1 or newer**, full build | Captures and encodes the game | Needs `gfxcapture` and the encoder for your GPU (see the check below) |
+| [MediaMTX](https://github.com/bluenviron/mediamtx/releases) | Sends the video to the browser | `mediamtx_vX.Y.Z_windows_amd64.zip`. Tested with v1.23.0 |
+| [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver | The virtual Xbox controller | Install it before the setup below. It is no longer maintained |
 | [Tailscale](https://tailscale.com/download) | Private network between the PC and your devices | Log in with the same account on every device |
 | A "what you hear" recording device | Game audio | **Stereo Mix** (Sound settings → More sound settings → Recording → right-click → Show disabled devices → Enable), or a virtual cable such as VB-Cable |
 
@@ -40,7 +40,12 @@ ffmpeg -hide_banner -filters  | findstr gfxcapture
 ffmpeg -hide_banner -encoders | findstr h264_qsv
 ```
 
-Both should print a line.
+Both should print a line. For NVIDIA, look for `h264_nvenc` instead of `h264_qsv`,
+and for AMD, `h264_amf`.
+
+> **Account risk:** the controller and the title-screen click are simulated input.
+> I don't know how HoYoverse treats that, and it could get an account banned. Use a
+> spare account, or just watch.
 
 
 ## Setup
@@ -50,10 +55,14 @@ Run these in PowerShell from the folder you want the project in.
 **1. Get the code and the Python packages**
 
 ```powershell
-git clone git@github.com:ZeroMeOut/MyLameRemoteGaming.git
+git clone https://github.com/ZeroMeOut/MyLameRemoteGaming.git
 cd MyLameRemoteGaming
+$env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = "true"
 uv sync
 ```
+
+The `$env:` line stops the `vgamepad` package from opening its own, older ViGEmBus
+installer.
 
 **2. Add MediaMTX**
 
@@ -72,8 +81,14 @@ Edit `config.toml`:
 - `pin`: what you'll type to log in.
 - `ffmpeg`: the full path to `ffmpeg.exe`.
 - `audio_device`: the exact name from the list above, for example `Stereo Mix (Realtek(R) Audio)`.
+- `encoder`: `"intel"`, `"nvidia"` or `"amd"`.
 - `tailscale_ip`: leave it out. The server asks Tailscale. Only set it if the
   terminal says it couldn't get the IP.
+
+**If the PC has two GPUs** (most gaming laptops), tell Windows which one FFmpeg
+should use. Go to Settings → System → Display → Graphics, add the same `ffmpeg.exe`,
+and choose **Power saving** for `"intel"`, or **High performance** for `"nvidia"` or
+`"amd"`.
 
 **4. Create the scheduled tasks (once, as administrator)**
 
@@ -119,6 +134,8 @@ uv run uvicorn main:app --app-dir server --host 127.0.0.1 --port 8000
 It only listens on `127.0.0.1`. Tailscale serve is the only way in, so it isn't
 reachable from your local network or the internet.
 
+The PC has to stay awake, signed in and unlocked while you play.
+
 Then, on the device you play from:
 
 1. Open `https://<pc-name>.<tailnet>.ts.net` and log in with your PIN.
@@ -132,7 +149,7 @@ Press Ctrl+C in the server's terminal to stop. It stops the stream too.
 
 ## Structure
 ```
-MyLameCloudGaming/
+MyLameRemoteGaming/
 ├── README.md
 ├── .gitignore
 ├── .python-version           Python version for uv
@@ -163,4 +180,4 @@ MyLameCloudGaming/
 ```
 
 ## Random Ramblings
-While I was chudding my life away I remembered this [tweet](https://x.com/lauriewired/status/2070898032762323262?s=20) talking about how effecient cloud gaming compared to owning a GPU. While I think that's crazy, I thought to myself "Hmm I think I can make something like that", and that's what lead me down this rabbit hole of cloud gaming, then remote gaming cause I am too broke atm to rent a GPU in the cloud. With a mix of some concepts I came up with and some concepts an LLM came up with (cause I have no one to talk to), it was possible to make this come to life. Learned a bunch, still learning a bunch (like whep, you should see a commit where I said), but it was fun to make. Till next time adventurers :).
+While I was chudding my life away I remembered this [tweet](https://x.com/lauriewired/status/2070898032762323262?s=20) talking about how efficient cloud gaming is compared to owning a GPU. While I think that's crazy, I thought to myself "Hmm I think I can make something like that", and that's what led me down this rabbit hole of cloud gaming, then remote gaming cause I am too broke atm to rent a GPU in the cloud. With a mix of some concepts I came up with and some concepts an LLM came up with (cause I have no one to talk to), it was possible to make this come to life. Learned a bunch, still learning a bunch (like whep, you should see a commit where I said), but it was fun to make. Till next time adventurers :).
