@@ -1,5 +1,5 @@
 ## My Lame Remote Gaming
-A little remote gaming setup I made to play a certain gacha anime game, using mediamtx, ffmpeg, and tailscale.
+A little remote gaming setup I made to play a certain gacha anime game, using mediamtx, ffmpeg, vigembus, and tailscale.
 
 ## Smol video showcase
 To Be Added
