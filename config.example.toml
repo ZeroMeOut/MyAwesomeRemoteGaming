@@ -12,6 +12,10 @@ ffmpeg = 'C:\path\to\ffmpeg.exe'
 #   ffmpeg -hide_banner -list_devices true -f dshow -i dummy
 audio_device = "Stereo Mix (Realtek(R) Audio)"
 
+# Which GPU encodes the video: "intel", "nvidia" or "amd".
+# Only "intel" has been tested.
+encoder = "intel"
+
 # Optional. The server asks Tailscale for this PC's IP when it starts the
 # stream (`tailscale ip -4`). Only set this if that doesn't work for you.
 # tailscale_ip = "100.x.y.z"

@@ -7,7 +7,7 @@ import socket
 import threading
 import subprocess
 from game import genshin_running
-from config import AUDIO_DEVICE, FFMPEG, ROOT, TAILSCALE_IP
+from config import AUDIO_DEVICE, ENCODER, FFMPEG, ROOT, TAILSCALE_IP
 
 MEDIAMTX_DIR = ROOT / "mediamtx"
 # Where the Windows installer puts it, in case it isn't on PATH.
@@ -21,6 +21,18 @@ CHECK_SECONDS = 3
 QUALITIES = {
     "high": ("8M", "2M"),
     "low": ("4M", "1M"),
+}
+
+# name -> (extra filters after the capture, encoder options)
+ENCODERS = {
+    "intel": (
+        ",hwmap=derive_device=qsv,format=qsv,"
+        "vpp_qsv=w=trunc(iw*720/ih/2)*2:h=720:format=nv12",
+        ["-c:v", "h264_qsv", "-preset", "veryfast", "-async_depth", "1"],
+    ),
+    # Untested. No resizing, because the game already runs at 720p.
+    "nvidia": ("", ["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull", "-rc", "cbr"]),
+    "amd": ("", ["-c:v", "h264_amf", "-usage", "ultralowlatency", "-rc", "cbr"]),
 }
 
 
@@ -91,11 +103,8 @@ def start_mediamtx():
 
 def start_ffmpeg(quality):
     bitrate, burst = QUALITIES[quality]
-    filters = (
-        "gfxcapture=window_title='^Genshin Impact':max_framerate=60,"
-        "hwmap=derive_device=qsv,format=qsv,"
-        "vpp_qsv=w=trunc(iw*720/ih/2)*2:h=720:format=nv12[v]"
-    )
+    extra, encoder = ENCODERS[ENCODER]
+    filters = "gfxcapture=window_title='^Genshin Impact':max_framerate=60" + extra + "[v]"
     return subprocess.Popen([
         FFMPEG, "-hide_banner", "-loglevel", "warning", "-nostdin",
         "-f", "dshow", "-audio_buffer_size", "20",
@@ -103,7 +112,7 @@ def start_ffmpeg(quality):
         "-map", "[v]", "-map", "0:a", 
         "-filter_complex", filters,
         "-fps_mode", "vfr",
-        "-c:v", "h264_qsv", "-preset", "veryfast", "-async_depth", "1",
+        *encoder,
         "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", burst,
         "-bf", "0", "-g", "120",
         "-c:a", "libopus", "-ar", "48000", "-b:a", "128k",
