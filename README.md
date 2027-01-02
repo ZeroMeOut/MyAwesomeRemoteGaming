@@ -55,8 +55,8 @@ Run these in PowerShell from the folder you want the project in.
 **1. Get the code and the Python packages**
 
 ```powershell
-git clone https://github.com/ZeroMeOut/MyLameRemoteGaming.git
-cd MyLameRemoteGaming
+git clone https://github.com/ZeroMeOut/MyAwesomeRemoteGaming.git
+cd MyAwesomeRemoteGaming
 $env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = "true"
 uv sync
 ```
@@ -100,7 +100,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -GamePath "C:\path\to
 
 This creates two tasks: `Genshin720` (starts the game at 720p, windowed, as
 administrator) and `GenshinClick` (the title-screen click). It also compiles
-`click.exe` into `C:\Program Files\MyLameCloudGaming\`.
+`click.exe` into `C:\Program Files\MyAwesomeCloudGaming\`.
 
 Run it again whenever `scripts\click.cs` changes or the game moves.
 
@@ -149,7 +149,7 @@ Press Ctrl+C in the server's terminal to stop. It stops the stream too.
 
 ## Structure
 ```
-MyLameRemoteGaming/
+MyAwesomeRemoteGaming/
 ├── README.md
 ├── .gitignore
 ├── .python-version           Python version for uv
